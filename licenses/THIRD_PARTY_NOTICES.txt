@@ -19046,8 +19046,8 @@ the following restrictions:
 
 
 ========================================================================
-form_urlencoded 1.2.2
-Source: https://crates.io/crates/form_urlencoded/1.2.2
+form_urlencoded 1.2.3
+Source: https://crates.io/crates/form_urlencoded/1.2.3
 License: MIT OR Apache-2.0
 Authors: The rust-url developers
 
@@ -59820,8 +59820,8 @@ SOFTWARE.
 
 
 ========================================================================
-url 2.5.8
-Source: https://crates.io/crates/url/2.5.8
+url 2.5.9
+Source: https://crates.io/crates/url/2.5.9
 License: MIT OR Apache-2.0
 Authors: The rust-url developers
 

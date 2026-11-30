@@ -49,3 +49,5 @@
 - `temp/`: プロジェクト外の一時制作物。Git、公開成果物、目録、通常の調査・静的検査から除外します。
 
 両ディレクトリの個別資料は目録へ載せず、ユーザーが明示した場合だけ読みます。
+
+- 署名付き共通Inno: [build-release-EveryDB-installer.ps1](scripts/build-release-EveryDB-installer.ps1)

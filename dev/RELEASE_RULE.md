@@ -1,6 +1,6 @@
 # EveryDB 配布手順
 
-0.1.1からWindows 11 x64向けに他の対応ツールと同じInno共通形式で配布する。コード署名は未実施。旧0.1.0のMSI／NSISとassetは変更しない。
+0.1.1からWindows 11 x64向けに他の対応ツールと同じInno共通形式で配布する。0.1.3以降は開発者自己署名（CN=KotorinChunChun）とRFC 3161時刻印を付ける。旧0.1.0のMSI／NSISとassetは変更しない。
 
 ## 候補の確認とビルド
 
@@ -19,6 +19,13 @@ Node.js/npm、Rust stable、Visual Studio C++ビルドツール、WebView2 Runti
 
 ## 公開
 
-ユーザーの明示指示があるときだけ、親のpublish-releases工程または同等の照合を通して[EveryDB Releases](https://github.com/KotorinChunChun/EveryDB/releases)へ公開する。候補の固定コミット・タグ、未署名状態、ファイル名・サイズ・SHA-256、監査の残存事項・未検証範囲を版別報告と日本語ノートへ記録する。未受入の範囲があればPre-releaseとする。LICENSE.mdとTHIRD_PARTY_NOTICES.txtも添付する。
+ユーザーの明示指示があるときだけ、親のpublish-releases工程または同等の照合を通して[EveryDB Releases](https://github.com/KotorinChunChun/EveryDB/releases)へ公開する。候補の固定コミット・タグ、実際の署名状態、ファイル名・サイズ・SHA-256、監査の残存事項・未検証範囲を版別報告と日本語ノートへ記録する。未受入の範囲があればPre-releaseとする。LICENSE.mdとTHIRD_PARTY_NOTICES.txtも添付する。
 
 公開後は匿名HTTPで全assetのサイズ・SHA-256を再照合する。既存assetやタグを上書きせず、履歴整理前のEveryDB-private-archiveはPrivate・archivedを維持する。秘密値と署名用秘密鍵はC:\AI\env\EveryDBへ置き、ソースやログへ出力しない。
+## 署名付き共通Inno
+
+親の固定公開ソースと、EveryDBの確定コミットを別々に展開し、release-source.jsonに両方を記録する。共有本体のgitlinkや製品定義を変更する必要はない。親のpublish-packages.ps1でEveryDBだけを収集した後、子のdev/scripts/build-release-EveryDB-installer.ps1へPayload・ParentSource・Outputを渡す。秘密鍵は既存のWindows証明書ストアを利用し、エクスポートしない。
+
+本体・保守EXE・setupの署名は、固定thumbprint・Valid・時刻印を要求する。アンインストーラーはInnoの署名成功ログと、導入後の実ファイルで確認する。署名後にpayloadのファイル台帳を更新し、再検査する。
+
+共通台帳のsignatureは、既存ローダーとの互換性上unsigned-public-build／unsigned-local-buildという従来の識別子を維持する。この値を暗号署名の検査結果として使わない。実際の署名は追加のsigning情報とEveryDB-signatures.json、実ファイルのAuthenticodeで示す。公開ノートでは開発者自己署名であることを明記する。一般のPCへ証明書の信頼を自動登録しない。
