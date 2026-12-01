@@ -162,7 +162,7 @@ fn handle_request(
         "requestId": request_id,
         "pid": std::process::id(),
         "ready": is_ready,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::product_version::current(),
         "launchOrigin": launch_origin,
         "capabilities": ["status", "show", "stop"],
         "result": result,

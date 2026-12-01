@@ -25,6 +25,7 @@ pub mod model;
 pub mod opener;
 #[cfg(test)]
 mod perf_baselines;
+pub mod product_version;
 pub mod refresh;
 pub mod refresh_service;
 pub mod search_commands;

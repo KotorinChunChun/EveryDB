@@ -1,15 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { productVersion } from "./product-version.mjs";
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid package version");
-const logs = path.resolve(`dev/history/v${version}/logs`);
+const logs = path.resolve(`dev/history/v${productVersion(version)}/logs`);
 mkdirSync(logs, { recursive: true });
 const sampleDir = path.join(mkdtempSync(path.join(logs, "offline-quality-")), "samples");
 const testEnvironment = { ...process.env, EVERYDB_TEST_SAMPLES_DIR: sampleDir };
 
 const checks = [
+  ["node", ["--test", "scripts/product-version.test.mjs"]],
   ["node", ["--test", "scripts/readme-headings.test.mjs"]],
   ["pwsh", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "dev/scripts/test-development-environment.ps1"]],
   ["pwsh", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "dev/scripts/test-script-naming.ps1"]],

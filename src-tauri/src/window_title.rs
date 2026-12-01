@@ -3,7 +3,7 @@ pub(crate) struct WindowTitle;
 
 impl WindowTitle {
     pub(crate) fn create() -> String {
-        format!("EveryDB - ver {}", env!("CARGO_PKG_VERSION"))
+        format!("EveryDB - ver {}", crate::product_version::current())
     }
 }
 
@@ -15,7 +15,7 @@ mod tests {
     fn main_window_title_uses_the_package_version() {
         assert_eq!(
             WindowTitle::create(),
-            format!("EveryDB - ver {}", env!("CARGO_PKG_VERSION"))
+            format!("EveryDB - ver {}", crate::product_version::current())
         );
     }
 }

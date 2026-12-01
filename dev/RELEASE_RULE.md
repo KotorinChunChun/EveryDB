@@ -6,7 +6,7 @@
 
 Node.js/npm、Rust stable、Visual Studio C++ビルドツール、WebView2 Runtimeを用意する。PowerShellはpwshを使う。
 
-1. package.json、package-lock.json、Cargo.toml、Cargo.lock、tauri.conf.json、tool.jsonの製品版を一致させる。
+1. package.json、package-lock.json、Cargo.toml、Cargo.lock、tauri.conf.jsonの内部SemVerを一致させる。tool.jsonには下記の対応する製品版を記録する。ビルド時にも不一致を拒否する。
 2. `npm ci`、`npm run check:all`、`pwsh -File dev/scripts/test-script-naming.ps1`を実行する。
 3. [テスト方法](../docs/development/testing.md)に従って依存監査と手動受入を確認し、未実施範囲を版別impへ残す。
 4. `pwsh -File dev/scripts/build-release-EveryDB-kotorintoys.ps1`でバンドルなしのReleaseを生成する。開発用秘密ファイルは読み込まない。
@@ -29,3 +29,15 @@ Node.js/npm、Rust stable、Visual Studio C++ビルドツール、WebView2 Runti
 本体・保守EXE・setupの署名は、固定thumbprint・Valid・時刻印を要求する。アンインストーラーはInnoの署名成功ログと、導入後の実ファイルで確認する。署名後にpayloadのファイル台帳を更新し、再検査する。
 
 共通台帳のsignatureは、既存ローダーとの互換性上unsigned-public-build／unsigned-local-buildという従来の識別子を維持する。この値を暗号署名の検査結果として使わない。実際の署名は追加のsigning情報とEveryDB-signatures.json、実ファイルのAuthenticodeで示す。公開ノートでは開発者自己署名であることを明記する。一般のPCへ証明書の信頼を自動登録しない。
+
+## 訂正リリース
+
+[KotorinToys共通の訂正公開規約](https://github.com/KotorinChunChun/KotorinToys/blob/main/docs/development/corrected-releases.md)に従う。軽微な修正は元のvX.Y.Zブランチを維持し、mainにも反映する。3成分の初回訂正はvX.Y.Z.1、既存4成分は公開済みの第4成分を1増やす。一度公開した番号は再利用しない。公開前のやり直しは同じ番号を使う。機能追加・互換性変更は通常の次版とする。
+
+Cargo/Tauri/npmはSemVerを使うため、訂正の内部版はX.Y.Z+N、製品版はX.Y.Z.Nとする。例: 内部0.1.3+1、tool.json・タイトル・管理IPC・setup名・Inno AppVersion・配布台帳・タグは0.1.3.1。Windowsの数値FileVersion/ProductVersionも0.1.3.1で、Windows文字列リソースとTauri内部のpackage情報は0.1.3+1となる。第4成分は1～65535、各基本成分は0～65535で先頭0の別表記を認めない。初回3成分は今までの表記を維持する。
+
+訂正版では上記の各manifestとlock内の自製品版を揃える。製品ID KotorinToys.EveryDB、Tauri identifier com.everydb.app、既存の署名証明書、DB保存先を維持する。署名前に実EXEの数値版とtool.jsonを照合する。版が4成分であることを理由に旧MSI/NSISへ切り替えない。
+
+実公開の明示依頼を受けたときだけ、旧Release本文・タグ・通常版/開発版の区分を控え、旧Releaseを先に取り下げる。旧タグを保持し、親config/withdrawn-releases.jsonと公開索引へ反映して候補から消えたことを確認する。通常版/開発版と配布形式を引き継ぎ、訂正後の仕様・版・配布物に整えた本文を使う。標準publish-releases.ps1では-CorrectionNotesを渡し、署名付きの専用経路でも同じ取り下げ順・照合を行う。Windows用本文にはEdge向け手順リンクを残す。
+
+初めて4成分の非MSIX版を配る前に、本体の4成分対応を3成分の本体リリースで利用者へ届ける。親のローカル対応コミットだけをもって配信済みと扱わない。配布候補では初回導入・旧版上書き・版検出・データ保持・実署名・匿名再取得と索引を確認する。今回の規約対応試験は実際の署名・インストール・公開を許可するものではない。

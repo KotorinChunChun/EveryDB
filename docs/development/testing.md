@@ -8,6 +8,8 @@
 
 ## 通常の自動検証
 
+訂正リリースの版変換は`node --test scripts/product-version.test.mjs`とRustの`product_version`テストで確認する。実EXEは`pwsh -File dev/scripts/test-exe-EveryDB-version.ps1 -Executable <隔離EXE> -Version <製品版>`で数値版と配布定義を照合する。内部SemVerと製品版の対応は[配布手順](../../dev/RELEASE_RULE.md#訂正リリース)を参照する。訂正番号の試験は隔離コピーで行い、現行manifest・正式導入・公開タグを変えない。
+
 ```powershell
 npm run check:all
 ```

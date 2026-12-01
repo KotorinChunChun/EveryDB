@@ -4,6 +4,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $cli = Join-Path $root 'scripts/everydb-csv-cli.mjs'
 $version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
+$version = $version.Replace('+', '.')
 $run = Join-Path $root "dev/history/v$version/logs/csv-cli-$([Guid]::NewGuid().ToString('N'))"
 $db = Join-Path $run 'isolated'
 $normalFixture = Join-Path $run 'normal-fixture'

@@ -51,3 +51,4 @@
 両ディレクトリの個別資料は目録へ載せず、ユーザーが明示した場合だけ読みます。
 
 - 署名付き共通Inno: [build-release-EveryDB-installer.ps1](scripts/build-release-EveryDB-installer.ps1)
+- 版・製品ID・配布名の照合: [EveryDB.Distribution.psm1](scripts/EveryDB.Distribution.psm1)、[実EXEの版回帰](scripts/test-exe-EveryDB-version.ps1)
