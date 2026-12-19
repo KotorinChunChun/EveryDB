@@ -16,12 +16,14 @@ pub fn search(
 ) -> ServiceResult<SearchResponse> {
     let conn = lock_db(state)?;
     let limit = limit.unwrap_or(db::DEFAULT_ROW_LIMIT);
-    let (rows, truncated) = db::search(&conn, query, source_ids, limit)
+    let page = db::search_page(&conn, query, source_ids, limit)
         .map_err(|e| ServiceError::external("検索に失敗しました", e))?;
     Ok(SearchResponse {
         seq,
-        rows,
-        truncated,
+        rows: page.rows,
+        truncated: page.global_limit_hit || !page.capped_sources.is_empty(),
+        global_limit_hit: page.global_limit_hit,
+        capped_sources: page.capped_sources,
     })
 }
 

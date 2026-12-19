@@ -17,6 +17,7 @@ export const appState = {
   sources: [] as SourceInfo[],
   selectedSourceIds: new Set<number>(),
   rawRows: [] as Row[],
+  searchTruncated: false,
   rows: [] as Row[],
   columns: [] as string[],
   searchSeq: 0,
@@ -91,6 +92,7 @@ export function applySearchResponse(resp: SearchResponse): boolean {
   if (!shouldApplySearchResponse(resp.seq, appState.lastAppliedSeq)) return false;
   appState.lastAppliedSeq = resp.seq;
   appState.rawRows = resp.rows;
+  appState.searchTruncated = resp.truncated;
   rebuildGridColumns();
   applyGridSort();
   appState.selectedCell = null;

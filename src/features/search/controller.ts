@@ -53,7 +53,17 @@ export function mountSearchController(
     }
     if (!applySearchResponse(resp)) return;
     actions.onAfterSearch();
-    elements.resultInfo.textContent = `${appState.rows.length} 件${resp.truncated ? "（上限で打ち切り）" : ""}`;
+    elements.resultInfo.textContent = `${appState.rows.length} 件`;
+    if (resp.truncated) {
+      const sources = resp.capped_sources ?? [];
+      const reasons = [];
+      if (resp.global_limit_hit || !sources.length) reasons.push("全体の表示上限");
+      if (sources.length) reasons.push(`テーブル別の表示上限（${sources.join("、")}）`);
+      const notice = document.createElement("span");
+      notice.textContent = "表示・続きあり";
+      notice.title = reasons.join("\n");
+      elements.resultInfo.append(notice);
+    }
     if (query.trim()) void invoke("add_search_history_entry", { query }).catch(() => {});
   }
 

@@ -9,6 +9,9 @@ import { mountConnectionChooser } from "../features/source-editor/connection-cho
 import { CONNECTION_KIND_OPTIONS } from "../features/source-editor/connection-kinds";
 import { mountSearchControllerFromDom } from "../features/search/controller";
 import { mountGridView } from "../features/grid/view";
+import { mountExportDialog } from "../features/export/dialog";
+import { save } from "@tauri-apps/plugin-dialog";
+import { writeFile } from "@tauri-apps/plugin-fs";
 
 const invokeMock = vi.mocked(tauriInvoke);
 
@@ -37,6 +40,7 @@ function resetAppState(): void {
   appState.sources = [];
   appState.selectedSourceIds = new Set();
   appState.rawRows = [];
+  appState.searchTruncated = false;
   appState.rows = [];
   appState.columns = [];
   appState.searchSeq = 0;
@@ -201,6 +205,50 @@ describe("application DOM interaction smoke", () => {
     expect(appState.rows).toHaveLength(1);
     expect(document.getElementById("result-info")?.textContent).toBe("1 件");
     expect(onAfterSearch).toHaveBeenCalledOnce();
+  });
+
+  it("検索の省略理由と表示分のみの出力を示し、全件取得後に解除する", async () => {
+    appState.selectedSourceIds = new Set([7]);
+    const controller = mountSearchControllerFromDom({ onAfterSearch: vi.fn(), renderSources: vi.fn() });
+    const rows = [{ source_id: 7, source_name: "商品", label: null, open_ref: null, fields: {} }];
+    const dialog = mountExportDialog({
+      isTruncated: () => appState.searchTruncated,
+      getRows: () => appState.rows, getColumns: () => appState.columns,
+      setResultInfo: vi.fn(),
+    });
+    for (const [seq, global_limit_hit, capped_sources, reason] of [
+      [1, false, ["商品"], "テーブル別の表示上限（商品）"],
+      [2, true, [], "全体の表示上限"],
+      [3, true, ["商品"], "全体の表示上限\nテーブル別の表示上限（商品）"],
+      [4, false, [], ""],
+    ] as const) {
+      invokeMock.mockResolvedValueOnce({ seq, rows, truncated: !!reason, global_limit_hit, capped_sources } as never);
+      await controller.runSearch();
+      const info = document.getElementById("result-info")!;
+      expect(info.textContent).toBe(reason ? "1 件表示・続きあり" : "1 件");
+      expect(info.querySelector("span")?.title ?? "").toBe(reason);
+      dialog.openExportDialog();
+      expect(document.getElementById("export-count")!.textContent!.includes("表示分のみ")).toBe(!!reason);
+      document.getElementById("export-cancel")!.click();
+    }
+  });
+
+  it("出力画面を開いた後に結果が替わっても確認済みの列と行を保存する", async () => {
+    appState.columns = ["テーブル"];
+    appState.rows = [{ source_id: 7, source_name: "商品", label: null, open_ref: null, fields: {} }];
+    mountExportDialog({
+      isTruncated: () => true, getRows: () => appState.rows, getColumns: () => appState.columns,
+      setResultInfo: vi.fn(),
+    }).openExportDialog();
+    appState.columns = ["見出し"];
+    appState.rows = [];
+    vi.mocked(save).mockResolvedValueOnce("test.tsv");
+    const button = document.getElementById("export-ok")!;
+    vi.mocked(writeFile).mockClear();
+    button.click();
+    await vi.waitFor(() => expect(writeFile).toHaveBeenCalledOnce());
+    expect(new TextDecoder().decode(vi.mocked(writeFile).mock.calls[0][1] as Uint8Array))
+      .toBe("テーブル\r\n商品");
   });
 
   it("renders grid rows and moves the selected cell by keyboard", () => {

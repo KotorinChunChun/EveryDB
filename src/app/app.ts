@@ -119,11 +119,9 @@ cellText = gridView.cellText;
 const { guideTextFor, openGuide, openGuideDoc } = mountGuideViewer();
 
 const { openExportDialog } = mountExportDialog({
-  getRowCount: () => appState.rows.length,
-  getColumnCount: () => appState.columns.length,
+  isTruncated: () => appState.searchTruncated,
   getColumns: () => appState.columns,
   getRows: () => appState.rows,
-  cellText: (row, col, rowIndex) => cellText(row, col, rowIndex),
   setResultInfo: (text) => { resultInfo.textContent = text; },
 });
 

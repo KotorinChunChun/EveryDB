@@ -3,6 +3,7 @@ import { writeFile } from "@tauri-apps/plugin-fs";
 import { $ } from "../../app/dom";
 import { invoke } from "../../app/ipc";
 import type { Row } from "../../shared/types";
+import { formatGridCellText } from "../grid/cell";
 import {
   buildExportText,
   encodeExportText,
@@ -12,11 +13,9 @@ import {
 } from "./serialization";
 
 export interface ExportDialogDeps {
-  getRowCount: () => number;
-  getColumnCount: () => number;
+  isTruncated: () => boolean;
   getColumns: () => readonly string[];
   getRows: () => readonly Row[];
-  cellText: (row: Row, col: number, rowIndex?: number) => string;
   setResultInfo: (text: string) => void;
 }
 
@@ -44,17 +43,26 @@ export function mountExportDialog(deps: ExportDialogDeps): ExportDialogControlle
     el.addEventListener("change", updateExportEncodingState);
   }
 
+  // 保存先の選択中に再検索が完了しても、確認時の行と列を使う。
+  const dialog = $<HTMLDialogElement>("export-dialog");
+  let snapshot: { rows: readonly Row[]; columns: readonly string[] } | undefined;
+  dialog.addEventListener("close", () => { if (!dialog.open) snapshot = undefined; });
+
   function openExportDialog() {
-    if (deps.getRowCount() === 0) {
+    const rows = deps.getRows();
+    if (rows.length === 0) {
       deps.setResultInfo("エクスポートする結果がありません");
       return;
     }
     $<HTMLDivElement>("export-error").textContent = "";
-    $<HTMLDivElement>("export-count").textContent = `${deps.getRowCount()} 件 / ${deps.getColumnCount()} 列を出力します`;
+    const scope = deps.isTruncated() ? "表示分のみ（続きあり） " : "";
+    const columns = [...deps.getColumns()];
+    snapshot = { rows, columns };
+    $<HTMLDivElement>("export-count").textContent = `${scope}${rows.length} 件 / ${columns.length} 列を出力します`;
     $<HTMLInputElement>("export-format-tsv").checked = true;
     exportEncodingSel.value = "utf8bom";
     updateExportEncodingState();
-    $<HTMLDialogElement>("export-dialog").showModal();
+    dialog.showModal();
   }
 
   $<HTMLButtonElement>("export").onclick = () => openExportDialog();
@@ -62,6 +70,8 @@ export function mountExportDialog(deps: ExportDialogDeps): ExportDialogControlle
   $<HTMLButtonElement>("export-close-x").onclick = () => $<HTMLDialogElement>("export-dialog").close();
 
   $<HTMLButtonElement>("export-ok").onclick = async () => {
+    if (!snapshot) return;
+    const { rows, columns } = snapshot;
     const format = currentExportFormat();
     const encoding = exportEncodingSel.value as ExportEncoding;
     const info = EXPORT_FORMAT_INFO[format];
@@ -79,9 +89,8 @@ export function mountExportDialog(deps: ExportDialogDeps): ExportDialogControlle
       okBtn.disabled = true;
       cancelBtn.disabled = true;
       statusEl.hidden = false;
-      const columns = deps.getColumns();
-      const rows = deps.getRows();
-      const text = buildExportText(format, columns, rows, deps.cellText);
+      const text = buildExportText(format, columns, rows,
+        (row, col, index) => formatGridCellText(row, columns[col], index));
       const bytes = await encodeExportText(
         text,
         format === "json" ? "utf8" : encoding,

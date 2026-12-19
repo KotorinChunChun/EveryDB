@@ -14,13 +14,33 @@ pub fn search(
     source_ids: &[i64],
     limit: i64,
 ) -> Result<(Vec<Row>, bool)> {
+    let page = search_page(conn, query, source_ids, limit)?;
+    Ok((
+        page.rows,
+        page.global_limit_hit || !page.capped_sources.is_empty(),
+    ))
+}
+
+#[derive(Default)]
+pub struct SearchPage {
+    pub rows: Vec<Row>,
+    pub global_limit_hit: bool,
+    pub capped_sources: Vec<String>,
+}
+
+pub fn search_page(
+    conn: &Connection,
+    query: &str,
+    source_ids: &[i64],
+    limit: i64,
+) -> Result<SearchPage> {
     let limit = limit.clamp(1, 1_000_000); // 行数上限（要件: ユーザー設定可能）
 
     // データソースのチェックが全て外れている場合は「全件対象」ではなく 0 件を返す
     // （要件: 全チェックが外れているときは 1 件も出さない）。初回起動時は全ソースが
     // 明示的に選択されるため、空集合はユーザーが意図的に全て外した状態だけを意味する。
     if source_ids.is_empty() {
-        return Ok((Vec::new(), false));
+        return Ok(SearchPage::default());
     }
 
     let terms: Vec<&str> = query
@@ -33,17 +53,32 @@ pub fn search(
     let in_clause = format!("r.source_id IN ({ph})");
     let id_params: Vec<SqlValue> = source_ids.iter().map(|&i| SqlValue::Integer(i)).collect();
 
-    let rows = match terms.as_slice() {
-        [] => browse(conn, &in_clause, &id_params, limit)?,
+    // 上限と同数で終わる場合と、実際に省略した場合を区別する。
+    let probe = limit + 1;
+    let mut capped_sources = Vec::new();
+    let mut rows = match terms.as_slice() {
+        [] => browse(conn, &in_clause, &id_params, probe)?,
         [single] if single.chars().count() < 3 => {
-            like_search(conn, single, &in_clause, &id_params, limit)?
+            like_search(conn, single, &in_clause, &id_params, probe)?
         }
-        [single] => fts_search(conn, single, &in_clause, &id_params, limit)?,
-        multiple => multi_term_and_search(conn, multiple, &in_clause, &id_params, limit)?,
+        [single] => fts_search(
+            conn,
+            single,
+            &in_clause,
+            &id_params,
+            probe,
+            &mut capped_sources,
+        )?,
+        multiple => multi_term_and_search(conn, multiple, &in_clause, &id_params, probe)?,
     };
 
-    let truncated = rows.len() as i64 >= limit;
-    Ok((rows, truncated))
+    let global_limit_hit = rows.len() as i64 > limit;
+    rows.truncate(limit as usize);
+    Ok(SearchPage {
+        rows,
+        global_limit_hit,
+        capped_sources,
+    })
 }
 
 /// 複数語 AND 検索。3文字以上は FTS5 trigram、1〜2文字は LIKE を使う。
@@ -121,47 +156,65 @@ fn fts_search(
     in_clause: &str,
     id_params: &[SqlValue],
     limit: i64,
+    capped_sources: &mut Vec<String>,
 ) -> Result<Vec<Row>> {
     let match_str = fts_phrase(q);
+    // 順位はIDだけで計算し、各表の201件目の名前は全体上限とは独立に返す。
+    let probe_rank = PER_SOURCE_CAP + 1;
     let sql = format!(
-        "SELECT sid, sname, label, open_ref, row_number, fields_json FROM (
-            SELECT r.source_id AS sid, s.name AS sname, r.label AS label,
-                   r.open_ref AS open_ref, r.row_number AS row_number, r.fields_json AS fields_json,
-                   ROW_NUMBER() OVER (PARTITION BY r.source_id ORDER BY bm25(records_fts)) AS rn
+        "WITH ranked AS (
+            SELECT r.id, r.source_id AS sid,
+                   ROW_NUMBER() OVER (PARTITION BY r.source_id ORDER BY bm25(records_fts), r.id) AS rn
             FROM records_fts
             JOIN records r ON r.id = records_fts.rowid
-            JOIN sources s ON s.id = r.source_id
             WHERE records_fts MATCH ? AND {in_clause}
+         ), visible AS (
+            SELECT id, sid, rn FROM ranked WHERE rn <= {PER_SOURCE_CAP}
+            ORDER BY sid, rn LIMIT {limit}
          )
-         WHERE rn <= {PER_SOURCE_CAP}
-         LIMIT {limit}"
+         SELECT v.sid, s.name, r.label, r.open_ref, r.row_number, r.fields_json, v.rn
+         FROM visible v JOIN records r ON r.id = v.id JOIN sources s ON s.id = v.sid
+         UNION ALL
+         SELECT ranked.sid, s.name, NULL, NULL, NULL, NULL, ranked.rn
+         FROM ranked JOIN sources s ON s.id = ranked.sid WHERE ranked.rn = {probe_rank}
+         ORDER BY 1, 7"
     );
     let mut binds: Vec<SqlValue> = vec![SqlValue::Text(match_str)];
     binds.extend(id_params.iter().cloned());
     let mut stmt = conn.prepare(&sql)?;
-    let out = collect_rows(stmt.query(params_from_iter(binds.iter()))?);
-    out
+    let mut rows = stmt.query(params_from_iter(binds.iter()))?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        if r.get::<_, i64>(6)? == probe_rank {
+            capped_sources.push(r.get(1)?);
+        } else {
+            out.push(read_row(r)?);
+        }
+    }
+    Ok(out)
 }
 
 fn collect_rows(mut rows: rusqlite::Rows) -> Result<Vec<Row>> {
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
-        let source_id: i64 = r.get(0)?;
-        let fields_json: String = r.get(5)?;
-        let fields: Map<String, serde_json::Value> = serde_json::from_str(&fields_json)
-            .with_context(|| {
-                format!("invalid fields_json in cached record for source {source_id}")
-            })?;
-        out.push(Row {
-            source_id,
-            source_name: r.get(1)?,
-            label: r.get(2)?,
-            open_ref: r.get(3)?,
-            row_number: r.get(4)?,
-            fields,
-        });
+        out.push(read_row(r)?);
     }
     Ok(out)
+}
+
+fn read_row(r: &rusqlite::Row<'_>) -> Result<Row> {
+    let source_id: i64 = r.get(0)?;
+    let fields_json: String = r.get(5)?;
+    let fields: Map<String, serde_json::Value> = serde_json::from_str(&fields_json)
+        .with_context(|| format!("invalid fields_json in cached record for source {source_id}"))?;
+    Ok(Row {
+        source_id,
+        source_name: r.get(1)?,
+        label: r.get(2)?,
+        open_ref: r.get(3)?,
+        row_number: r.get(4)?,
+        fields,
+    })
 }
 
 // ---- 検索履歴（要件 §9-5）----

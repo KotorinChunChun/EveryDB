@@ -23,6 +23,8 @@ export interface SearchResponse {
   seq: number;
   rows: Row[];
   truncated: boolean;
+  global_limit_hit?: boolean;
+  capped_sources?: string[];
 }
 
 export interface WinAuthStatus {

@@ -45,6 +45,8 @@ pub struct SearchResponse {
     pub seq: i64,
     pub rows: Vec<Row>,
     pub truncated: bool,
+    pub global_limit_hit: bool,
+    pub capped_sources: Vec<String>,
 }
 
 /// 検索プリセット/お気に入り（要件 REQ-BM-01）。

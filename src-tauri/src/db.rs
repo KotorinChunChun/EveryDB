@@ -28,7 +28,7 @@ pub use records::replace_source_records;
 mod search;
 pub use search::{
     add_search_history, delete_search_preset, list_search_history, list_search_presets,
-    save_search_preset, search,
+    save_search_preset, search, search_page,
 };
 #[cfg(test)]
 mod tests {
@@ -293,6 +293,38 @@ mod tests {
             .unwrap()
             .0
             .is_empty());
+    }
+
+    #[test]
+    fn search_page_reports_only_real_omissions() {
+        let (mut conn, sid) = setup();
+        let second = insert_source(&conn, "csv", "別表", "{}").unwrap();
+        let records: Vec<_> = (0..201).map(|i| rec("商品名", &i.to_string())).collect();
+        for count in [199, 200, 201] {
+            replace_source_records(&mut conn, sid, &records[..count]).unwrap();
+            let page = search_page(&conn, "商品名", &[sid], 500).unwrap();
+            assert_eq!(page.rows.len(), count.min(200));
+            assert!(!page.global_limit_hit);
+            assert_eq!(page.capped_sources.len(), usize::from(count > 200));
+            assert_eq!(search(&conn, "商品名", &[sid], 500).unwrap().1, count > 200);
+        }
+        for query in ["", "商", "商品名 商"] {
+            let exact = search_page(&conn, query, &[sid], 201).unwrap();
+            assert_eq!(exact.rows.len(), 201);
+            assert!(!exact.global_limit_hit && exact.capped_sources.is_empty());
+            let fewer = search_page(&conn, query, &[sid], 200).unwrap();
+            assert_eq!(fewer.rows.len(), 200);
+            assert!(fewer.global_limit_hit && fewer.capped_sources.is_empty());
+        }
+        replace_source_records(&mut conn, second, &records).unwrap();
+        let page = search_page(&conn, "商品名", &[sid, second], 100).unwrap();
+        assert_eq!(page.rows.len(), 100);
+        assert!(page.global_limit_hit);
+        assert_eq!(page.capped_sources, ["テスト", "別表"]);
+        let page = search_page(&conn, "商品名", &[sid, second], 400).unwrap();
+        assert_eq!(page.rows.len(), 400);
+        assert!(!page.global_limit_hit);
+        assert_eq!(page.capped_sources, ["テスト", "別表"]);
     }
 
     #[test]
