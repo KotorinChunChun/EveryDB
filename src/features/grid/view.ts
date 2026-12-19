@@ -85,6 +85,17 @@ export function mountGridView(
         if (appState.columns[c] === "元行") cell.classList.add("sys-row-num");
         cell.style.width = colWidth(appState.columns[c]) + "px";
         cell.textContent = cellText(row, c, i);
+        if (appState.columns[c] === "テーブル") {
+          const warning = appState.refreshWarnings.get(row.source_id);
+          if (warning) {
+            cell.title = warning;
+            const icon = document.createElement("span");
+            icon.setAttribute("role", "img");
+            icon.setAttribute("aria-label", warning);
+            icon.textContent = "⚠ ";
+            cell.prepend(icon);
+          }
+        }
         cell.onmousedown = () => selectCell(i, c);
         cell.addEventListener("contextmenu", (ev) => {
           ev.preventDefault();

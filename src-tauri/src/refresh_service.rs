@@ -475,6 +475,35 @@ mod tests {
     }
 
     #[test]
+    fn csv_failure_keeps_searchable_rows_and_last_success_until_retry() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::init_schema(&conn).unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("resources/samples/customers.csv");
+        let valid = serde_json::json!({ "path": path }).to_string();
+        let missing = serde_json::json!({ "path": path.join("missing.csv") }).to_string();
+        let id = db::insert_source(&conn, "csv", "テスト", &valid).unwrap();
+        let state = AppState::new(conn);
+        let info = || db::list_sources(&state.db.lock().unwrap()).unwrap().remove(0);
+        assert_eq!(reload_one_source(&state, id).successful, 1);
+        let before = info();
+        assert!(before.last_success_at.is_some() && before.record_count > 0);
+        db::update_source(&state.db.lock().unwrap(), id, "テスト", &missing).unwrap();
+        assert_eq!(reload_one_source(&state, id).failed, 1);
+        let failed = info();
+        assert_eq!(failed.status.as_deref(), Some("error"));
+        assert_eq!(failed.last_success_at, before.last_success_at);
+        let (rows, _) = db::search(&state.db.lock().unwrap(), "営業部", &[id], 100).unwrap();
+        assert!(!rows.is_empty());
+        db::update_source(&state.db.lock().unwrap(), id, "テスト", &valid).unwrap();
+        assert_eq!(reload_one_source(&state, id).successful, 1);
+        let restored = info();
+        assert_eq!(restored.status.as_deref(), Some("ok"));
+        assert!(restored.last_error.is_none());
+        assert_eq!(restored.record_count, before.record_count);
+    }
+
+    #[test]
     fn reload_one_source_delegates_to_batch_tail_optimize() {
         let conn = Connection::open_in_memory().unwrap();
         db::init_schema(&conn).unwrap();

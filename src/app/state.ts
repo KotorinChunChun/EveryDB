@@ -15,6 +15,7 @@ import type { Row, SearchResponse, SourceInfo, WinAuthStatus } from "../shared/t
 /** アプリ全体の mutable 状態。feature モジュールからは更新関数経由で触る。 */
 export const appState = {
   sources: [] as SourceInfo[],
+  refreshWarnings: new Map<number, string>(),
   selectedSourceIds: new Set<number>(),
   rawRows: [] as Row[],
   searchTruncated: false,
@@ -57,7 +58,7 @@ export function setWinAuthStatus(status: WinAuthStatus): void {
 /** 初回・更新時のソース一覧と選択状態を反映する。 */
 export function replaceSourcesList(next: SourceInfo[]): void {
   const oldIds = new Set(appState.sources.map((source) => source.id));
-  appState.sources = next;
+  refreshSourcesList(next);
   if (!appState.initialLoadDone) {
     appState.initialLoadDone = true;
     const saved = loadSelectedSourcesState();
@@ -75,6 +76,14 @@ export function replaceSourcesList(next: SourceInfo[]): void {
 
 export function refreshSourcesList(next: SourceInfo[]): void {
   appState.sources = next;
+  // 同名テーブルはIDで区別し、スクロール時に全ソースを走査しない。
+  appState.refreshWarnings.clear();
+  for (const source of next) {
+    if (source.status === "error") {
+      appState.refreshWarnings.set(source.id,
+        `直近の更新に失敗（最終成功: ${source.last_success_at ?? "不明"}）`);
+    }
+  }
 }
 
 export function rebuildGridColumns(): void {

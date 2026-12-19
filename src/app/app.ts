@@ -224,6 +224,8 @@ export async function loadSources() {
 export async function refreshSidebar() {
   refreshSourcesList(await invoke("list_sources"));
   renderSources();
+  // 自動更新の通知では再検索せず、表示中の警告だけを最新の状態にする。
+  renderRows();
 }
 
 let currentDropTarget: HTMLElement | null = null;

@@ -88,6 +88,9 @@ export function mountContextMenus(
   function openGridContextMenu(ev: MouseEvent): void {
     closeAllContextMenus();
     const row = appState.selectedCell ? appState.rows[appState.selectedCell.row] : undefined;
+    const retry = gridMenu.querySelector<HTMLButtonElement>('[data-action="retry-source"]')!;
+    retry.hidden = !row || !appState.refreshWarnings.has(row.source_id);
+    retry.dataset.sourceId = String(row?.source_id ?? "");
     const openPageBtn = gridMenu.querySelector<HTMLButtonElement>('[data-action="open-page"]');
     if (openPageBtn) {
       const url = row && appState.selectedCell
@@ -148,6 +151,11 @@ export function mountContextMenus(
         } catch (e) {
           actions.setResultInfo("ページを開けませんでした: " + String(e));
         }
+      }
+    } else if (btn.dataset.action === "retry-source") {
+      const row = appState.selectedCell ? appState.rows[appState.selectedCell.row] : undefined;
+      if (row && String(row.source_id) === btn.dataset.sourceId && appState.refreshWarnings.has(row.source_id)) {
+        await actions.reloadOne(row.source_id);
       }
     } else if (btn.dataset.action === "hide-source") {
       if (!appState.selectedCell) return;

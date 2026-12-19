@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import html from "../../index.html?raw";
 import { confirmDelete, promptUrlInput } from "./dom";
-import { appState } from "./state";
+import { appState, refreshSourcesList } from "./state";
+import { mountContextMenus } from "../features/menus/context-menus";
 import { mountSimplePickerDialogs } from "./simple-picker-dialogs";
 import { mountConnectionChooser } from "../features/source-editor/connection-chooser";
 import { CONNECTION_KIND_OPTIONS } from "../features/source-editor/connection-kinds";
@@ -37,7 +38,7 @@ function mountAppDom(): void {
 }
 
 function resetAppState(): void {
-  appState.sources = [];
+  refreshSourcesList([]);
   appState.selectedSourceIds = new Set();
   appState.rawRows = [];
   appState.searchTruncated = false;
@@ -249,6 +250,54 @@ describe("application DOM interaction smoke", () => {
     await vi.waitFor(() => expect(writeFile).toHaveBeenCalledOnce());
     expect(new TextDecoder().decode(vi.mocked(writeFile).mock.calls[0][1] as Uint8Array))
       .toBe("テーブル\r\n商品");
+  });
+
+  it("失敗した表だけに警告と再読込を表示し、コピー値と検索履歴を変えない", () => {
+    const source = {
+      id: 7, name: "商品", type_: "csv", parent: "", record_count: 1, refresh_interval: 60,
+      status: "ok", last_success_at: "2026-01-01 12:00", last_error: null,
+    };
+    const other = { ...source, id: 8 };
+    appState.columns = ["テーブル"];
+    appState.rows = [7, 8].map(source_id => ({
+      source_id, source_name: "商品", label: null, open_ref: null, fields: {},
+    }));
+    const div = (id: string) => document.getElementById(id) as HTMLDivElement;
+    const reloadOne = vi.fn(async () => {});
+    const menus = mountContextMenus({
+      sourceMenu: div("ctx-menu"), gridMenu: div("grid-ctx-menu"), parentMenu: div("parent-ctx-menu"),
+    }, {
+      reloadOne, parentLabel: vi.fn(), reloadSummaryMessage: vi.fn(), cellText: vi.fn(),
+      getCellUrl: vi.fn(), openEditDialog: vi.fn(), openParentSettingsDialog: vi.fn(),
+      openExportDialog: vi.fn(), loadSources: vi.fn(), renderSources: vi.fn(), runSearch: vi.fn(),
+      setResultInfo: vi.fn(), copySelected: vi.fn(), copyRowAsTsv: vi.fn(),
+      copyRowAsTsvWithHeader: vi.fn(), copyRowAsJson: vi.fn(),
+    }, () => null);
+    const grid = mountGridView({
+      viewportEl: div("grid-viewport"), spacerEl: div("grid-spacer"), rowsEl: div("grid-rows"),
+      headEl: div("grid-head"), gridRoot: div("grid"),
+    }, { ...menus, totalGridWidth: () => 400, onRowsRendered: vi.fn() });
+    const retry = document.querySelector<HTMLButtonElement>('[data-action="retry-source"]')!;
+    const cells = () => document.querySelectorAll<HTMLElement>("#grid-rows .cell");
+    refreshSourcesList([{ ...source, status: "error" }, other]);
+    grid.renderRows();
+    expect(cells()[0].title).toContain("2026-01-01 12:00");
+    expect(cells()[0].querySelector('[role="img"]')?.getAttribute("aria-label")).toContain("失敗");
+    expect(cells()[1].textContent).toBe("商品");
+    expect(grid.cellText(appState.rows[0], 0)).toBe("商品");
+    cells()[1].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    expect(retry.hidden).toBe(true);
+    cells()[0].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    expect(retry.hidden).toBe(false);
+    retry.click();
+    expect(reloadOne).toHaveBeenCalledExactlyOnceWith(7);
+    refreshSourcesList([source, other]);
+    grid.renderRows();
+    expect(cells()[0].title).toBe("");
+    expect(cells()[0].textContent).toBe("商品");
+    cells()[0].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    expect(retry.hidden).toBe(true);
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
   it("renders grid rows and moves the selected cell by keyboard", () => {
