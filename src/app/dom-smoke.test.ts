@@ -208,6 +208,31 @@ describe("application DOM interaction smoke", () => {
     expect(onAfterSearch).toHaveBeenCalledOnce();
   });
 
+  it("全解除と該当なしを区別し、お気に入りでは現在存在する表だけを数える", async () => {
+    const controller = mountSearchControllerFromDom({ onAfterSearch: vi.fn(), renderSources: vi.fn() });
+    const info = document.getElementById("result-info")!;
+    appState.sources = [1, 2, 3].map(id => ({
+      id, name: `表${id}`, type_: "csv", parent: "", record_count: 1, refresh_interval: 60,
+      status: "ok", last_success_at: null, last_error: null,
+    }));
+    invokeMock.mockResolvedValue(undefined);
+    invokeMock.mockResolvedValueOnce({ seq: 1, rows: [], truncated: false } as never);
+    await controller.runSearch();
+    expect(info.textContent).toBe("検索対象なし");
+    appState.selectedSourceIds = new Set([1, 2, 3]);
+    invokeMock.mockResolvedValueOnce({ seq: 2, rows: [], truncated: false } as never);
+    const pending = controller.runSearch();
+    appState.selectedSourceIds.clear();
+    await pending;
+    expect(info.textContent).toBe("0 件（3テーブルを検索）");
+    const preset = { id: 1, name: "一覧", query: "文房具", source_ids: [2, 99], created_at: "" };
+    invokeMock.mockResolvedValueOnce({ seq: 3, rows: [], truncated: false } as never);
+    controller.applyPreset(preset);
+    await vi.waitFor(() => expect(info.textContent).toBe("0 件（1テーブルを検索）"));
+    expect(preset.source_ids).toEqual([2, 99]);
+    expect(invokeMock).toHaveBeenCalledWith("add_search_history_entry", { query: "文房具" });
+  });
+
   it("検索の省略理由と表示分のみの出力を示し、全件取得後に解除する", async () => {
     appState.selectedSourceIds = new Set([7]);
     const controller = mountSearchControllerFromDom({ onAfterSearch: vi.fn(), renderSources: vi.fn() });

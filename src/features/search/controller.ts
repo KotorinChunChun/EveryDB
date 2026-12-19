@@ -53,7 +53,14 @@ export function mountSearchController(
     }
     if (!applySearchResponse(resp)) return;
     actions.onAfterSearch();
-    elements.resultInfo.textContent = `${appState.rows.length} 件`;
+    // 応答待ちの間に選択が変わっても、今回の検索に渡した対象数を示す。
+    if (appState.rows.length === 0) {
+      elements.resultInfo.textContent = ids.length === 0
+        ? "検索対象なし"
+        : `0 件（${ids.length}テーブルを検索）`;
+    } else {
+      elements.resultInfo.textContent = `${appState.rows.length} 件`;
+    }
     if (resp.truncated) {
       const sources = resp.capped_sources ?? [];
       const reasons = [];
