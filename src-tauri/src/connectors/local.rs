@@ -1135,9 +1135,43 @@ pub(crate) struct ExcelTableConnector {
     common: CommonCfg,
 }
 
+/// ODSの数式エラーは旧版と同じ表示文字列で検索・出力する。
+pub(crate) fn read_sheet(path: &str, sheet: &str) -> Result<calamine::Range<calamine::Data>> {
+    use calamine::Reader;
+    let mut book = calamine::open_workbook_auto(path)?;
+    let mut range = book.worksheet_range(sheet)?;
+    if matches!(book, calamine::Sheets::Ods(_)) {
+        restore_ods_error_text(&mut range);
+    }
+    Ok(range)
+}
+
+fn restore_ods_error_text(range: &mut calamine::Range<calamine::Data>) {
+    use calamine::Data;
+    for row in 0..range.height() {
+        for cell in &mut range[row] {
+            if let Data::Error(error) = cell {
+                *cell = Data::String(error.to_string());
+            }
+        }
+    }
+}
+
+#[test]
+fn ods_error_text_preserves_display_and_localized_values() {
+    use calamine::{CellErrorType, Data, Range};
+    let mut range = Range::new((0, 0), (0, 2));
+    range[(0, 0)] = Data::Error(CellErrorType::Div0);
+    range[(0, 1)] = Data::Error(CellErrorType::Other("計算エラー".into()));
+    range[(0, 2)] = Data::Bool(true);
+    restore_ods_error_text(&mut range);
+    assert_eq!(range[(0, 0)], Data::String("#DIV/0!".into()));
+    assert_eq!(range[(0, 1)], Data::String("計算エラー".into()));
+    assert_eq!(range[(0, 2)], Data::Bool(true));
+}
+
 impl Connector for ExcelTableConnector {
     fn fetch(&self) -> Result<Vec<Record>> {
-        use calamine::Reader;
         if let Some(table_name) = self.table.as_deref().filter(|s| !s.is_empty()) {
             let mut wb: calamine::Xlsx<_> = calamine::open_workbook(&self.path).map_err(|e| {
                 anyhow!("Excel テーブル(ListObject)の読み込みには xlsx/xlsm 形式が必要です: {e}")
@@ -1178,8 +1212,7 @@ impl Connector for ExcelTableConnector {
             .as_deref()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| anyhow!("テーブル(ListObject)名が指定されていません"))?;
-        let mut wb = calamine::open_workbook_auto(&self.path)?;
-        let range = wb.worksheet_range(sheet)?;
+        let range = read_sheet(&self.path, sheet)?;
         let mut iter = range.rows();
         let headers: Vec<String> = match iter.next() {
             Some(first) => first.iter().map(cell_to_string).collect(),
@@ -1207,7 +1240,6 @@ impl Connector for ExcelTableConnector {
     }
 
     fn field_names(&self) -> Result<Vec<String>> {
-        use calamine::Reader;
         if let Some(table_name) = self.table.as_deref().filter(|s| !s.is_empty()) {
             let mut wb: calamine::Xlsx<_> = calamine::open_workbook(&self.path).map_err(|e| {
                 anyhow!("Excel テーブル(ListObject)の読み込みには xlsx/xlsm 形式が必要です: {e}")
@@ -1221,8 +1253,7 @@ impl Connector for ExcelTableConnector {
             .as_deref()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| anyhow!("テーブル(ListObject)名が指定されていません"))?;
-        let mut wb = calamine::open_workbook_auto(&self.path)?;
-        let range = wb.worksheet_range(sheet)?;
+        let range = read_sheet(&self.path, sheet)?;
         if let Some(first) = range.rows().next() {
             Ok(first.iter().map(cell_to_string).collect())
         } else {
@@ -1550,8 +1581,6 @@ fn default_auto() -> String {
 
 impl Connector for ExcelRangeConnector {
     fn fetch(&self) -> Result<Vec<Record>> {
-        use calamine::Reader;
-
         // --- 後方互換: 旧 range/cell フィールドが設定されている場合はそちらを優先 ---
         if let Some(spec) = self
             .range
@@ -1562,15 +1591,13 @@ impl Connector for ExcelRangeConnector {
             // 旧フォーマットのまま動作させる（start_mode/end_mode が既定 "auto" のまま来る場合もある）
             if self.start_cell.is_none() && self.end_cell.is_none() {
                 let ((r1, c1), (r2, c2)) = parse_a1_range(spec)?;
-                let mut wb = calamine::open_workbook_auto(&self.path)?;
-                let range = wb.worksheet_range(&self.sheet)?;
+                let range = read_sheet(&self.path, &self.sheet)?;
                 return self.read_range(&range, r1, c1, r2, c2);
             }
         }
 
         // --- 新しいフォーマット: start_mode / end_mode で先頭・末尾セルを決定 ---
-        let mut wb = calamine::open_workbook_auto(&self.path)?;
-        let range = wb.worksheet_range(&self.sheet)?;
+        let range = read_sheet(&self.path, &self.sheet)?;
 
         // ref_column を列番号リストへ変換
         let start_ref_str = self
@@ -1657,8 +1684,6 @@ impl Connector for ExcelRangeConnector {
     }
 
     fn field_names(&self) -> Result<Vec<String>> {
-        use calamine::Reader;
-
         // 後方互換: 旧 range/cell フィールド
         if let Some(spec) = self
             .range
@@ -1668,8 +1693,7 @@ impl Connector for ExcelRangeConnector {
         {
             if self.start_cell.is_none() && self.end_cell.is_none() {
                 let ((r1, c1), (_r2, c2)) = parse_a1_range(spec)?;
-                let mut wb = calamine::open_workbook_auto(&self.path)?;
-                let range = wb.worksheet_range(&self.sheet)?;
+                let range = read_sheet(&self.path, &self.sheet)?;
                 let cell_at = |r: u32, c: u32| {
                     range
                         .get_value((r, c))
@@ -1693,8 +1717,7 @@ impl Connector for ExcelRangeConnector {
             }
         }
 
-        let mut wb = calamine::open_workbook_auto(&self.path)?;
-        let range = wb.worksheet_range(&self.sheet)?;
+        let range = read_sheet(&self.path, &self.sheet)?;
 
         let start_ref_str = self
             .start_ref_column

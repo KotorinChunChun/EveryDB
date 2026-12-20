@@ -484,7 +484,11 @@ mod tests {
         let missing = serde_json::json!({ "path": path.join("missing.csv") }).to_string();
         let id = db::insert_source(&conn, "csv", "テスト", &valid).unwrap();
         let state = AppState::new(conn);
-        let info = || db::list_sources(&state.db.lock().unwrap()).unwrap().remove(0);
+        let info = || {
+            db::list_sources(&state.db.lock().unwrap())
+                .unwrap()
+                .remove(0)
+        };
         assert_eq!(reload_one_source(&state, id).successful, 1);
         let before = info();
         assert!(before.last_success_at.is_some() && before.record_count > 0);

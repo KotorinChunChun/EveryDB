@@ -473,9 +473,7 @@ pub fn preview_excel_grid(
     max_cols: usize,
     mode: &str,
 ) -> Result<ExcelGridPreview> {
-    use calamine::Reader;
-    let mut wb = calamine::open_workbook_auto(path)?;
-    let range = wb.worksheet_range(sheet)?;
+    let range = crate::connectors::read_sheet(path, sheet)?;
     let end_pos = range.end().unwrap_or((0, 0));
 
     let start_row = if mode == "bottom" || mode == "bottom_left" || mode == "bottom_right" {
